@@ -92,9 +92,10 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-      - image: {{ index .Values.images "calico-typha" }}
+      - image: {{ index .Values.images "calico" }}
         imagePullPolicy: IfNotPresent
         name: calico-typha
+        args: ["component", "typha"]
         ports:
         - containerPort: 5473
           name: calico-typha

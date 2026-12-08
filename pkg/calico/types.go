@@ -43,10 +43,10 @@ const (
 	AnnotationControlPlaneHA = "networking.calico.extensions.gardener.cloud/control-plane-ha"
 
 	// ImageNames
-	CNIImageName                                   = "calico-cni"
+	// CalicoImageName is the combined upstream image that runs the CNI installer, Typha and kube-controllers.
+	CalicoImageName                                = "calico"
 	NodeImageName                                  = "calico-node"
-	KubeControllersImageName                       = "calico-kube-controllers"
-	TyphaImageName                                 = "calico-typha"
+	ThirdPartyCNIPluginsImageName                  = "calico-third-party-cni-plugins"
 	CalicoClusterProportionalAutoscalerImageName   = "calico-cpa"
 	ClusterProportionalVerticalAutoscalerImageName = "calico-cpva"
 	BirdExporterImageName                          = "bird-exporter"

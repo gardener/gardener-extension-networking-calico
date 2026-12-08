@@ -58,9 +58,8 @@ config:
 #   - 192.0.2.34/32
 images:
   calico-node: "image-repository:image-tag"
-  calico-cni: "image-repository:image-tag"
-  calico-typha: "image-repository:image-tag"
-  calico-kube-controllers: "image-repository:image-tag"
+  calico: "image-repository:image-tag"
+  calico-third-party-cni-plugins: "image-repository:image-tag"
   calico-cpva: "image-repository:image-tag"
   calico-cpa: "image-repository:image-tag"
   bird-exporter: "image-repository:image-tag"
