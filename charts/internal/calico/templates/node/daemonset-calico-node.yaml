@@ -584,6 +584,15 @@ spec:
             - -bird.ipv6=false
             {{- end }}
             - -web.listen-address=:{{ .Values.config.monitoring.birdMetricsPort }}
+          # BIRD creates its control socket /var/run/calico/bird.ctl as root with mode 0600, so only root can
+          # connect to it (GID 0 is not enough), while bird_exporter images run as UID 1000 since v1.6.0.
+          # Root owns the socket, so no capabilities are needed.
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
           resources:
             requests:
               cpu: 10m
