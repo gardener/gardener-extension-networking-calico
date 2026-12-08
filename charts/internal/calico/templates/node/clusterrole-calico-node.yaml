@@ -128,6 +128,12 @@ rules:
     verbs:
       - create
       - update
+  # Calico marks the IP pools it creates allocatable.
+  - apiGroups: ["crd.projectcalico.org"]
+    resources:
+      - ippools/status
+    verbs:
+      - update
   # Calico must update some CRDs.
   - apiGroups: ["crd.projectcalico.org"]
     resources:
@@ -164,8 +170,8 @@ rules:
       - update
       - delete
  
-  # The CNI plugin and calico/node need to be able to create a default
-  # IPAMConfiguration
+  # calico/node creates the default IPAMConfiguration at startup, even when
+  # Calico IPAM is not in use.
   - apiGroups: ["crd.projectcalico.org"]
     resources:
       - ipamconfigs

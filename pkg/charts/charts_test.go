@@ -262,15 +262,14 @@ var _ = Describe("Chart package test", func() {
 
 			expected := map[string]interface{}{
 				"images": map[string]interface{}{
-					"calico-cni":              imagevector.CalicoCNIImage(kubernetesVersion),
-					"calico-typha":            imagevector.CalicoTyphaImage(kubernetesVersion),
-					"calico-kube-controllers": imagevector.CalicoKubeControllersImage(kubernetesVersion),
-					"calico-node":             imagevector.CalicoNodeImage(kubernetesVersion),
-					"calico-cpa":              imagevector.ClusterProportionalAutoscalerImage(kubernetesVersion),
-					"calico-cpva":             imagevector.ClusterProportionalVerticalAutoscalerImage(kubernetesVersion),
-					"bird-exporter":           imagevector.BirdExporterImage(kubernetesVersion),
-					"multus-cni":              imagevector.MultusImage(kubernetesVersion),
-					"cni-plugins":             imagevector.CNIPluginsImage(kubernetesVersion),
+					"calico":                         imagevector.CalicoImage(kubernetesVersion),
+					"calico-third-party-cni-plugins": imagevector.CalicoThirdPartyCNIPluginsImage(kubernetesVersion),
+					"calico-node":                    imagevector.CalicoNodeImage(kubernetesVersion),
+					"calico-cpa":                     imagevector.ClusterProportionalAutoscalerImage(kubernetesVersion),
+					"calico-cpva":                    imagevector.ClusterProportionalVerticalAutoscalerImage(kubernetesVersion),
+					"bird-exporter":                  imagevector.BirdExporterImage(kubernetesVersion),
+					"multus-cni":                     imagevector.MultusImage(kubernetesVersion),
+					"cni-plugins":                    imagevector.CNIPluginsImage(kubernetesVersion),
 				},
 				"global": map[string]string{
 					"podCIDR": network.Spec.PodCIDR,

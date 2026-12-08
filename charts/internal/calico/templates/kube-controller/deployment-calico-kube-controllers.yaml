@@ -54,7 +54,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: calico-kube-controllers
-          image: {{ index .Values.images "calico-kube-controllers" }}
+          image: {{ index .Values.images "calico" }}
+          args: ["component", "kube-controllers", "--health-port=9440"]
           env:
             # Choose which controllers to run.
             - name: ENABLED_CONTROLLERS
@@ -68,8 +69,10 @@ spec:
           livenessProbe:
             exec:
               command:
-              - /usr/bin/check-status
-              - -l
+              - /usr/bin/calico
+              - health
+              - --port=9440
+              - --type=liveness
             periodSeconds: 10
             initialDelaySeconds: 10
             failureThreshold: 6
@@ -77,8 +80,10 @@ spec:
           readinessProbe:
             exec:
               command:
-                - /usr/bin/check-status
-                - -r
+                - /usr/bin/calico
+                - health
+                - --port=9440
+                - --type=readiness
             periodSeconds: 10
             timeoutSeconds: 10
           securityContext:

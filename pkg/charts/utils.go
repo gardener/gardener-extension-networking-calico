@@ -216,9 +216,8 @@ func ComputeCalicoChartValues(
 			"kubeControllers": wantsVPA,
 		},
 		"images": map[string]interface{}{
-			calico.CNIImageName:                                   imagevector.CalicoCNIImage(kubernetesVersion),
-			calico.TyphaImageName:                                 imagevector.CalicoTyphaImage(kubernetesVersion),
-			calico.KubeControllersImageName:                       imagevector.CalicoKubeControllersImage(kubernetesVersion),
+			calico.CalicoImageName:                                imagevector.CalicoImage(kubernetesVersion),
+			calico.ThirdPartyCNIPluginsImageName:                  imagevector.CalicoThirdPartyCNIPluginsImage(kubernetesVersion),
 			calico.NodeImageName:                                  imagevector.CalicoNodeImage(kubernetesVersion),
 			calico.CalicoClusterProportionalAutoscalerImageName:   imagevector.ClusterProportionalAutoscalerImage(kubernetesVersion),
 			calico.ClusterProportionalVerticalAutoscalerImageName: imagevector.ClusterProportionalVerticalAutoscalerImage(kubernetesVersion),

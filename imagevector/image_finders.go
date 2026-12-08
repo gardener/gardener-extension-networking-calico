@@ -18,9 +18,9 @@ func findImage(name, kubernetesVersion string) string {
 	return image.String()
 }
 
-// CalicoCNIImage returns the Calico CNI Image.
-func CalicoCNIImage(kubernetesVersion string) string {
-	return findImage(calico.CNIImageName, kubernetesVersion)
+// CalicoImage returns the combined Calico image (CNI installer, Typha, kube-controllers).
+func CalicoImage(kubernetesVersion string) string {
+	return findImage(calico.CalicoImageName, kubernetesVersion)
 }
 
 // CalicoNodeImage returns the Calico Node image.
@@ -28,14 +28,9 @@ func CalicoNodeImage(kubernetesVersion string) string {
 	return findImage(calico.NodeImageName, kubernetesVersion)
 }
 
-// CalicoTyphaImage returns the Calico Typha image.
-func CalicoTyphaImage(kubernetesVersion string) string {
-	return findImage(calico.TyphaImageName, kubernetesVersion)
-}
-
-// CalicoKubeControllersImage returns the Calico Kube-controllers image.
-func CalicoKubeControllersImage(kubernetesVersion string) string {
-	return findImage(calico.KubeControllersImageName, kubernetesVersion)
+// CalicoThirdPartyCNIPluginsImage returns the image staging the upstream CNI plugins (portmap, host-local, ...).
+func CalicoThirdPartyCNIPluginsImage(kubernetesVersion string) string {
+	return findImage(calico.ThirdPartyCNIPluginsImageName, kubernetesVersion)
 }
 
 // ClusterProportionalAutoscalerImage returns the Calico cluster-proportional-autoscaler image.
