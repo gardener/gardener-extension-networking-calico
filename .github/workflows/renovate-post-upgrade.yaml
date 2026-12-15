@@ -59,7 +59,7 @@ jobs:
           # update-calico-crds.sh (under charts/), and the CNI plugin checksums in the Dockerfile.
           # This prevents the committed-back patch from carrying arbitrary content a branch's
           # Makefile might have produced elsewhere in the tree.
-          git add -A -- 'charts/**' 'cmd/**' 'example/**' 'pkg/**' 'renovate.json5' 'Dockerfile'
+          git add -A -- 'charts/**' 'cmd/**' 'example/**' 'pkg/**' 'renovate.json5' 'Dockerfile' 'hack/api-reference/*.md'
           if git diff --cached --quiet; then
             echo "has-changes=false" >> "${GITHUB_OUTPUT}"
           else
