@@ -5,8 +5,13 @@
 package charts
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strconv"
+	"strings"
 
 	corev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
@@ -17,7 +22,9 @@ import (
 	. "github.com/onsi/gomega"
 	"go.uber.org/mock/gomock"
 	releaseutil "helm.sh/helm/v4/pkg/release/v1/util"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/gardener/gardener-extension-networking-calico/charts"
@@ -806,6 +813,50 @@ spec:
   nets:
   - 192.0.2.34/32
   - 2001:db8::1/128`))
+			})
+		})
+
+		Describe("CNI network configuration", func() {
+			It("should render a valid network configuration list with CNI spec version 1.0.0", func() {
+				renderer := chartrenderer.NewWithServerVersion(&version.Info{GitVersion: kubernetesVersion})
+
+				manifest, err := RenderCalicoChart(renderer, network, networkConfigNil, kubernetesVersion, false, true,
+					nil, false, nil, nil, []extensionsv1alpha1.IPFamily{extensionsv1alpha1.IPFamilyIPv4}, nil)
+				Expect(err).NotTo(HaveOccurred())
+
+				var cniNetworkConfig string
+				decoder := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(manifest), 4096)
+				for {
+					configMap := &corev1.ConfigMap{}
+					if err := decoder.Decode(configMap); err != nil {
+						if errors.Is(err, io.EOF) {
+							break
+						}
+						Expect(err).NotTo(HaveOccurred())
+					}
+					if configMap.Kind == "ConfigMap" && configMap.Name == "calico-config" {
+						cniNetworkConfig = configMap.Data["cni_network_config"]
+						break
+					}
+				}
+				Expect(cniNetworkConfig).NotTo(BeEmpty())
+
+				// The MTU placeholder is replaced by the calico install-cni container on the node.
+				cniNetworkConfig = strings.ReplaceAll(cniNetworkConfig, "__CNI_MTU__", "1440")
+
+				var conflist struct {
+					Name       string `json:"name"`
+					CNIVersion string `json:"cniVersion"`
+					Plugins    []struct {
+						Type string `json:"type"`
+					} `json:"plugins"`
+				}
+				Expect(json.Unmarshal([]byte(cniNetworkConfig), &conflist)).To(Succeed())
+				Expect(conflist.Name).To(Equal("k8s-pod-network"))
+				Expect(conflist.CNIVersion).To(Equal("1.0.0"))
+				Expect(conflist.Plugins).To(HaveLen(2))
+				Expect(conflist.Plugins[0].Type).To(Equal("calico"))
+				Expect(conflist.Plugins[1].Type).To(Equal("portmap"))
 			})
 		})
 
