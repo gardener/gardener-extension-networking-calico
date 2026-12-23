@@ -8,6 +8,7 @@ package apiserverendpoints
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -33,6 +34,8 @@ var (
 	// reconciliation, which is retried by gardenlet.
 	// Exposed for testing.
 	ResolveTimeout = 30 * time.Second
+	// ErrNoAddresses is returned by DetermineCIDRs when the kube-apiserver DNSRecords do not publish any address yet.
+	ErrNoAddresses = errors.New("the kube-apiserver DNSRecords do not publish an address yet")
 )
 
 // Enabled returns whether the GlobalNetworkSet shall be deployed. The shoot's providerConfig takes precedence over the
@@ -72,7 +75,7 @@ func DetermineCIDRs(ctx context.Context, c client.Reader, resolver HostResolver,
 	}
 
 	if len(addresses) == 0 {
-		return nil, fmt.Errorf("the kube-apiserver DNSRecords do not publish an address yet")
+		return nil, ErrNoAddresses
 	}
 
 	var cidrs []string

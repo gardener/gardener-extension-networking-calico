@@ -99,6 +99,24 @@ var _ = Describe("DNSRecord", func() {
 
 		Expect(readDNSRecordValues(ctx, c, namespace)).To(Equal(dnsRecordValues{}))
 	})
+
+	DescribeTable("#IsKubeAPIServerDNSRecord",
+		func(dnsRecord *extensionsv1alpha1.DNSRecord, expected bool) {
+			Expect(IsKubeAPIServerDNSRecord(dnsRecord)).To(Equal(expected))
+		},
+		Entry("nil", nil, false),
+		Entry("internal A record", newDNSRecord(namespace, v1beta1constants.LabelDNSRecordInternal, extensionsv1alpha1.DNSRecordTypeA, "192.0.2.34"), true),
+		Entry("external AAAA record", newDNSRecord(namespace, v1beta1constants.LabelDNSRecordExternal, extensionsv1alpha1.DNSRecordTypeAAAA, "2001:db8::1"), true),
+		Entry("external CNAME record", newDNSRecord(namespace, v1beta1constants.LabelDNSRecordExternal, extensionsv1alpha1.DNSRecordTypeCNAME, "lb.example.com"), true),
+		Entry("TXT record", newDNSRecord(namespace, v1beta1constants.LabelDNSRecordInternal, extensionsv1alpha1.DNSRecordTypeTXT, "text"), false),
+		Entry("ingress record", newDNSRecord(namespace, v1beta1constants.LabelDNSRecordIngress, extensionsv1alpha1.DNSRecordTypeA, "1.2.3.4"), false),
+		Entry("missing controlplane garden role", &extensionsv1alpha1.DNSRecord{
+			ObjectMeta: metav1.ObjectMeta{
+				Labels: map[string]string{v1beta1constants.LabelRole: v1beta1constants.LabelDNSRecordInternal},
+			},
+			Spec: extensionsv1alpha1.DNSRecordSpec{RecordType: extensionsv1alpha1.DNSRecordTypeA},
+		}, false),
+	)
 })
 
 func newDNSRecord(namespace, role string, recordType extensionsv1alpha1.DNSRecordType, values ...string) *extensionsv1alpha1.DNSRecord {

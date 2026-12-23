@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	calicov1alpha1 "github.com/gardener/gardener-extension-networking-calico/pkg/apis/calico/v1alpha1"
+	apisconfig "github.com/gardener/gardener-extension-networking-calico/pkg/apis/config"
 )
 
 var _ = Describe("managed resource lifecycle", func() {
@@ -100,8 +101,9 @@ var _ = Describe("managed resource lifecycle", func() {
 
 var _ = Describe("#wantsKubeAPIServerGlobalNetworkSet", func() {
 	var (
-		enabled  = &calicov1alpha1.NetworkConfig{KubeAPIServerGlobalNetworkSet: &calicov1alpha1.KubeAPIServerGlobalNetworkSet{Enabled: ptr.To(true)}}
-		disabled = &calicov1alpha1.NetworkConfig{KubeAPIServerGlobalNetworkSet: &calicov1alpha1.KubeAPIServerGlobalNetworkSet{Enabled: ptr.To(false)}}
+		enabled         = &calicov1alpha1.NetworkConfig{KubeAPIServerGlobalNetworkSet: &calicov1alpha1.KubeAPIServerGlobalNetworkSet{Enabled: ptr.To(true)}}
+		disabled        = &calicov1alpha1.NetworkConfig{KubeAPIServerGlobalNetworkSet: &calicov1alpha1.KubeAPIServerGlobalNetworkSet{Enabled: ptr.To(false)}}
+		operatorEnabled = &apisconfig.KubeAPIServerGlobalNetworkSetConfiguration{Enabled: ptr.To(true)}
 
 		newCluster = func(hibernationEnabled, isHibernated bool) *extensionscontroller.Cluster {
 			return &extensionscontroller.Cluster{Shoot: &gardencorev1beta1.Shoot{
@@ -109,21 +111,111 @@ var _ = Describe("#wantsKubeAPIServerGlobalNetworkSet", func() {
 				Status: gardencorev1beta1.ShootStatus{IsHibernated: isHibernated},
 			}}
 		}
+
+		newSelfHostedCluster = func(gardenerName string, credentialsBindingName *string, dns *gardencorev1beta1.DNS) *extensionscontroller.Cluster {
+			return &extensionscontroller.Cluster{Shoot: &gardencorev1beta1.Shoot{
+				Spec: gardencorev1beta1.ShootSpec{
+					CredentialsBindingName: credentialsBindingName,
+					DNS:                    dns,
+					Provider: gardencorev1beta1.Provider{
+						Workers: []gardencorev1beta1.Worker{
+							{Name: "control-plane", ControlPlane: &gardencorev1beta1.WorkerControlPlane{}},
+						},
+					},
+				},
+				Status: gardencorev1beta1.ShootStatus{
+					Gardener: gardencorev1beta1.Gardener{Name: gardenerName},
+				},
+			}}
+		}
 	)
 
-	DescribeTable("should decide from the configuration and the hibernation state",
-		func(networkConfig *calicov1alpha1.NetworkConfig, cluster *extensionscontroller.Cluster, expected bool) {
-			Expect((&actuator{}).wantsKubeAPIServerGlobalNetworkSet(cluster, networkConfig)).To(Equal(expected))
+	DescribeTable("should decide from the configuration, hibernation state, and self-hosted shoot state",
+		func(networkConfig *calicov1alpha1.NetworkConfig, operatorConfig *apisconfig.KubeAPIServerGlobalNetworkSetConfiguration, cluster *extensionscontroller.Cluster, expected bool) {
+			Expect((&actuator{kubeAPIServerGlobalNetworkSetConfig: operatorConfig}).wantsKubeAPIServerGlobalNetworkSet(cluster, networkConfig)).To(Equal(expected))
 		},
-		Entry("disabled", disabled, newCluster(false, false), false),
-		Entry("no configuration at all", nil, newCluster(false, false), false),
-		Entry("enabled, shoot awake", enabled, newCluster(false, false), true),
-		Entry("enabled, shoot without hibernation section", enabled, &extensionscontroller.Cluster{Shoot: &gardencorev1beta1.Shoot{}}, true),
+		Entry("disabled", disabled, nil, newCluster(false, false), false),
+		Entry("no configuration at all", nil, nil, newCluster(false, false), false),
+		Entry("enabled, shoot awake", enabled, nil, newCluster(false, false), true),
+		Entry("enabled, shoot without hibernation section", enabled, nil, &extensionscontroller.Cluster{Shoot: &gardencorev1beta1.Shoot{}}, true),
 		// gardenlet destroys the DNSRecords before its status reports the hibernation as complete, so they cannot be
 		// relied on anymore once hibernation is requested.
-		Entry("enabled, shoot hibernated", enabled, newCluster(true, true), false),
-		Entry("enabled, shoot going into hibernation", enabled, newCluster(true, false), false),
+		Entry("enabled, shoot hibernated", enabled, nil, newCluster(true, true), false),
+		Entry("enabled, shoot going into hibernation", enabled, nil, newCluster(true, false), false),
 		// The DNSRecords are recreated before the network plugin is reconciled during the wake-up.
-		Entry("enabled, shoot waking up", enabled, newCluster(false, true), true),
+		Entry("enabled, shoot waking up", enabled, nil, newCluster(false, true), true),
+		// Self-hosted shoots with managed DNS still want the GlobalNetworkSet (during gardenadm init, missing
+		// DNSRecords are tolerated until the DNSRecord controller triggers reconciliation).
+		Entry("explicitly enabled, self-hosted shoot bootstrapping via gardenadm with managed DNS",
+			enabled, nil,
+			newSelfHostedCluster("gardenadm", ptr.To("creds"), &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			true,
+		),
+		Entry("operator default enabled, self-hosted shoot bootstrapping via gardenadm with managed DNS",
+			nil, operatorEnabled,
+			newSelfHostedCluster("gardenadm", ptr.To("creds"), &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			true,
+		),
+		Entry("explicitly enabled, self-hosted shoot managed by gardenlet with managed DNS",
+			enabled, nil,
+			newSelfHostedCluster("gardenlet", ptr.To("creds"), &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			true,
+		),
+		Entry("explicitly disabled overrides operator default on self-hosted shoot",
+			disabled, operatorEnabled,
+			newSelfHostedCluster("gardenlet", ptr.To("creds"), &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			false,
+		),
+		// When enabled only via operator default, unmanaged-infra or DNS-less self-hosted shoots are skipped so global
+		// rollout does not break shoots that never have DNSRecords.
+		Entry("operator default enabled, self-hosted shoot with unmanaged infrastructure",
+			nil, operatorEnabled,
+			newSelfHostedCluster("gardenlet", nil, &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			false,
+		),
+		Entry("operator default enabled, self-hosted shoot without DNS config",
+			nil, operatorEnabled,
+			newSelfHostedCluster("gardenlet", ptr.To("creds"), nil),
+			false,
+		),
+		Entry("operator default enabled, self-hosted shoot with empty DNS domain",
+			nil, operatorEnabled,
+			newSelfHostedCluster("gardenlet", ptr.To("creds"), &gardencorev1beta1.DNS{Domain: ptr.To("")}),
+			false,
+		),
+		// Explicit shoot opt-in on a self-hosted shoot without managed DNS is not silently ignored.
+		Entry("explicitly enabled, self-hosted shoot with unmanaged infrastructure",
+			enabled, nil,
+			newSelfHostedCluster("gardenlet", nil, &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			true,
+		),
+		Entry("explicitly enabled, self-hosted shoot without DNS config",
+			enabled, nil,
+			newSelfHostedCluster("gardenlet", ptr.To("creds"), nil),
+			true,
+		),
+	)
+
+	DescribeTable("#shouldTolerateMissingDNSRecords",
+		func(cluster *extensionscontroller.Cluster, expected bool) {
+			Expect(shouldTolerateMissingDNSRecords(cluster)).To(Equal(expected))
+		},
+		Entry("hosted shoot", newCluster(false, false), false),
+		Entry("self-hosted shoot bootstrapping via gardenadm with managed DNS",
+			newSelfHostedCluster("gardenadm", ptr.To("creds"), &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			true,
+		),
+		Entry("self-hosted shoot managed by gardenlet with managed DNS",
+			newSelfHostedCluster("gardenlet", ptr.To("creds"), &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			false,
+		),
+		Entry("self-hosted shoot bootstrapping via gardenadm with unmanaged infrastructure",
+			newSelfHostedCluster("gardenadm", nil, &gardencorev1beta1.DNS{Domain: ptr.To("shoot.example.com")}),
+			false,
+		),
+		Entry("self-hosted shoot bootstrapping via gardenadm without DNS",
+			newSelfHostedCluster("gardenadm", ptr.To("creds"), nil),
+			false,
+		),
 	)
 })

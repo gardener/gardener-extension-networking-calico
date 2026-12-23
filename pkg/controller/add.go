@@ -49,12 +49,16 @@ func AddToManagerWithOptions(ctx context.Context, mgr manager.Manager, opts AddO
 		return fmt.Errorf("could not create ChartApplier: %w", err)
 	}
 
-	return network.Add(mgr, network.AddArgs{
+	if err := network.Add(mgr, network.AddArgs{
 		Actuator:          NewActuator(mgr, chartApplier, extensioncontroller.ChartRendererFactoryFunc(util.NewChartRendererForShoot), opts.KubeAPIServerGlobalNetworkSet),
 		ControllerOptions: opts.Controller,
 		Predicates:        network.DefaultPredicates(ctx, mgr, opts.IgnoreOperationAnnotation),
 		Type:              calico.Type,
-	})
+	}); err != nil {
+		return err
+	}
+
+	return addDNSRecordController(mgr, opts)
 }
 
 // AddToManager adds a controller with the default Options.

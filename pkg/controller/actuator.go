@@ -31,8 +31,8 @@ var (
 type actuator struct {
 	restConfig *rest.Config
 	client     client.Client
-	// apiReader is an uncached reader. It is used for the DNSRecord resources, which are only read once per
-	// reconciliation and therefore do not justify an informer.
+	// apiReader is an uncached reader used for reading DNSRecord resources so that reconciliations always observe
+	// fresh kube-apiserver endpoint addresses.
 	apiReader client.Reader
 
 	chartRendererFactory extensionscontroller.ChartRendererFactory
