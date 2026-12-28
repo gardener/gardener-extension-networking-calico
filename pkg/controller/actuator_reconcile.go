@@ -7,6 +7,7 @@ package controller
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -42,6 +43,7 @@ import (
 	"github.com/gardener/gardener-extension-networking-calico/charts"
 	calicov1alpha1 "github.com/gardener/gardener-extension-networking-calico/pkg/apis/calico/v1alpha1"
 	calicov1alpha1helper "github.com/gardener/gardener-extension-networking-calico/pkg/apis/calico/v1alpha1/helper"
+	apisconfig "github.com/gardener/gardener-extension-networking-calico/pkg/apis/config"
 	"github.com/gardener/gardener-extension-networking-calico/pkg/apiserverendpoints"
 	"github.com/gardener/gardener-extension-networking-calico/pkg/calico"
 	chartspkg "github.com/gardener/gardener-extension-networking-calico/pkg/charts"
@@ -280,11 +282,19 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, network *exte
 	if a.wantsKubeAPIServerGlobalNetworkSet(cluster, networkConfig) {
 		// Deliberately fails the reconciliation if the addresses cannot be determined: a GlobalNetworkSet without them
 		// matches nothing, hence every policy referring to it would silently block traffic to the kube-apiserver.
+		//
+		// During `gardenadm init` on a self-hosted shoot, Network is reconciled before the kube-apiserver DNSRecords
+		// exist. Tolerate missing addresses in that phase; once gardenadm creates the DNSRecords, the DNSRecord
+		// controller triggers a Network reconciliation to deploy the GlobalNetworkSet.
 		if kubeAPIServerCIDRs, err = apiserverendpoints.DetermineCIDRs(ctx, a.apiReader, a.hostResolver, network.Namespace); err != nil {
-			return err
+			if errors.Is(err, apiserverendpoints.ErrNoAddresses) && shouldTolerateMissingDNSRecords(cluster) {
+				log.Info("Skipping kube-apiserver GlobalNetworkSet during self-hosted shoot bootstrap because DNSRecords do not publish an address yet")
+			} else {
+				return err
+			}
+		} else {
+			log.Info("Adding the kube-apiserver GlobalNetworkSet to the calico chart", "nets", kubeAPIServerCIDRs)
 		}
-
-		log.Info("Adding the kube-apiserver GlobalNetworkSet to the calico chart", "nets", kubeAPIServerCIDRs)
 	}
 
 	calicoChart, err := chartspkg.RenderCalicoChart(
@@ -374,8 +384,58 @@ func (a *actuator) handleHATransition(ctx context.Context, log logr.Logger, netw
 // status reports the hibernation as complete, so a reconcile racing into this window fails on them and keeps the
 // flow - and with it the status flip - from ever completing. The set is not needed anyway: a hibernated shoot runs
 // no pods.
+//
+// When enabled only via the global operator default (not explicitly requested on the Shoot), unmanaged-infrastructure
+// or DNS-less self-hosted shoots are skipped because Gardener never creates DNSRecords for them. If a Shoot explicitly
+// sets kubeAPIServerGlobalNetworkSet.enabled=true without managed DNS, reconciliation fails rather than silently
+// ignoring the user's configuration.
 func (a *actuator) wantsKubeAPIServerGlobalNetworkSet(cluster *extensionscontroller.Cluster, networkConfig *calicov1alpha1.NetworkConfig) bool {
-	return apiserverendpoints.Enabled(networkConfig, a.kubeAPIServerGlobalNetworkSetConfig) && !extensionscontroller.IsHibernationEnabled(cluster)
+	return wantsKubeAPIServerGlobalNetworkSet(cluster, networkConfig, a.kubeAPIServerGlobalNetworkSetConfig)
+}
+
+func wantsKubeAPIServerGlobalNetworkSet(
+	cluster *extensionscontroller.Cluster,
+	networkConfig *calicov1alpha1.NetworkConfig,
+	operatorConfig *apisconfig.KubeAPIServerGlobalNetworkSetConfiguration,
+) bool {
+	if !apiserverendpoints.Enabled(networkConfig, operatorConfig) || extensionscontroller.IsHibernationEnabled(cluster) {
+		return false
+	}
+
+	explicitlyEnabled := networkConfig != nil &&
+		networkConfig.KubeAPIServerGlobalNetworkSet != nil &&
+		networkConfig.KubeAPIServerGlobalNetworkSet.Enabled != nil
+	if !explicitlyEnabled && isSelfHostedShoot(cluster) && !hasManagedDNS(cluster.Shoot) {
+		return false
+	}
+
+	return true
+}
+
+func isSelfHostedShoot(cluster *extensionscontroller.Cluster) bool {
+	return cluster != nil &&
+		cluster.Shoot != nil &&
+		gardencorev1beta1helper.IsShootSelfHosted(cluster.Shoot.Spec.Provider.Workers)
+}
+
+func hasManagedDNS(shoot *v1beta1.Shoot) bool {
+	return shoot != nil &&
+		gardencorev1beta1helper.HasManagedInfrastructure(shoot) &&
+		shoot.Spec.DNS != nil &&
+		shoot.Spec.DNS.Domain != nil &&
+		*shoot.Spec.DNS.Domain != ""
+}
+
+// shouldTolerateMissingDNSRecords reports whether missing kube-apiserver DNSRecord addresses should be tolerated
+// without failing the Network reconciliation.
+//
+// During `gardenadm init` on a self-hosted shoot with managed DNS, Network is reconciled before the kube-apiserver
+// DNSRecords exist because the pod network must be up before exposure and DNS extensions run. Once gardenadm creates
+// the DNSRecords, the DNSRecord controller triggers a Network reconciliation to deploy the GlobalNetworkSet.
+func shouldTolerateMissingDNSRecords(cluster *extensionscontroller.Cluster) bool {
+	return isSelfHostedShoot(cluster) &&
+		cluster.Shoot.Status.Gardener.Name == "gardenadm" &&
+		hasManagedDNS(cluster.Shoot)
 }
 
 func setPoolMode(networkConfig *calicov1alpha1.NetworkConfig, ipFamilies []extensionsv1alpha1.IPFamily, mode calicov1alpha1.PoolMode) {

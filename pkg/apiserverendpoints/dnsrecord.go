@@ -40,6 +40,22 @@ type dnsRecordValues struct {
 	hostnames []string
 }
 
+// IsKubeAPIServerDNSRecord reports whether the given DNSRecord carries kube-apiserver addresses relevant for the
+// GlobalNetworkSet (i.e., it matches the control-plane internal/external label selector and has an A, AAAA, or CNAME
+// record type).
+func IsKubeAPIServerDNSRecord(dnsRecord *extensionsv1alpha1.DNSRecord) bool {
+	if dnsRecord == nil || !dnsRecordSelector.Matches(labels.Set(dnsRecord.Labels)) {
+		return false
+	}
+
+	switch dnsRecord.Spec.RecordType {
+	case extensionsv1alpha1.DNSRecordTypeA, extensionsv1alpha1.DNSRecordTypeAAAA, extensionsv1alpha1.DNSRecordTypeCNAME:
+		return true
+	default:
+		return false
+	}
+}
+
 // readDNSRecordValues reads the kube-apiserver addresses published by gardenlet via DNSRecord resources in the given
 // control plane namespace.
 func readDNSRecordValues(ctx context.Context, c client.Reader, namespace string) (dnsRecordValues, error) {

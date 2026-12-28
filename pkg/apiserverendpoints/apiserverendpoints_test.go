@@ -137,7 +137,7 @@ var _ = Describe("APIServerEndpoints", func() {
 		It("should fail retryably if no address is published yet", func() {
 			_, err := DetermineCIDRs(ctx, fake.NewClientBuilder().WithScheme(scheme).Build(), noResolver, namespace)
 
-			Expect(err).To(MatchError(ContainSubstring("do not publish an address yet")))
+			Expect(err).To(MatchError(ErrNoAddresses))
 			// Not a configuration problem: the addresses may still show up during the shoot's creation.
 			Expect(v1beta1helper.ExtractErrorCodes(err)).To(BeEmpty())
 		})
